@@ -587,7 +587,7 @@ def pagina_relatorios():
         )
         st.plotly_chart(fig, use_container_width=True)
 
-        itens_ok = itens.copy()
+    itens_ok = itens.copy()
     if not itens_ok.empty and "quantidade" in itens_ok.columns:
         itens_ok["quantidade"] = pd.to_numeric(itens_ok["quantidade"], errors="coerce").fillna(0)
         c1, c2 = st.columns(2)
