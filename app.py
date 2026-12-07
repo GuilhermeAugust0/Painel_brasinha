@@ -563,7 +563,8 @@ def pagina_relatorios():
     ped, itens = carregar_pedidos(), carregar_itens()
     ped = ped[ped.criado_em >= inicio] if not ped.empty else ped
     itens = itens[itens.pedido_id.isin(ped.id)] if not itens.empty else itens
-    fat, n = float(ped.total.sum()) if len(ped) else 0.0, len(ped)
+    vals = pd.to_numeric(ped["valor_total"], errors="coerce").fillna(0.0) if "valor_total" in ped.columns else pd.Series([0.0]*len(ped))
+    fat, n = float(vals.sum()) if len(ped) else 0.0, len(ped)
     for col, (rot, val) in zip(st.columns(3), [
         ("Faturamento bruto", brl(fat)),
         ("Volume de pedidos", str(n)),
@@ -586,17 +587,21 @@ def pagina_relatorios():
         )
         st.plotly_chart(fig, use_container_width=True)
 
-    c1, c2 = st.columns(2)
-    with c1:
-        top = itens[itens.categoria.isin(["mistura_fixa", "mistura_dia"])].groupby("nome_item").quantidade.sum().nlargest(10).reset_index()
-        barras(top, "nome_item", "quantidade", "Misturas mais vendidas")
-    with c2:
-        tam = itens[itens.tamanho.notna()].groupby("tamanho").quantidade.sum().reindex(["P", "M", "G"], fill_value=0).reset_index()
-        barras(tam, "tamanho", "quantidade", "Preferência por tamanho", horizontal=False, cor=OURO)
-    beb = itens[itens.categoria == "bebida"].groupby("nome_item").quantidade.sum().nlargest(10).reset_index()
-    if not beb.empty:
-        barras(beb, "nome_item", "quantidade", "Bebidas e sucos mais vendidos", cor=OURO)
-
+        itens_ok = itens.copy()
+    if not itens_ok.empty and "quantidade" in itens_ok.columns:
+        itens_ok["quantidade"] = pd.to_numeric(itens_ok["quantidade"], errors="coerce").fillna(0)
+        c1, c2 = st.columns(2)
+        with c1:
+            top = itens_ok[itens_ok["categoria"].isin(["mistura_fixa", "mistura_dia"])].groupby("nome_item")["quantidade"].sum().nlargest(10).reset_index()
+            barras(top, "nome_item", "quantidade", "Misturas mais vendidas")
+        with c2:
+            tam = itens_ok[itens_ok["tamanho"].notna()].groupby("tamanho")["quantidade"].sum().reindex(["P", "M", "G"], fill_value=0).reset_index()
+            barras(tam, "tamanho", "quantidade", "Preferência por tamanho", horizontal=False, cor=OURO)
+            beb = itens_ok[itens_ok["categoria"] == "bebida"].groupby("nome_item")["quantidade"].sum().nlargest(10).reset_index()
+            if not beb.empty:
+                barras(beb, "nome_item", "quantidade", "Bebidas e sucos mais vendidos", cor=OURO)
+    else:
+        st.info("Os gráficos detalhados por mistura e tamanho aparecerão conforme os itens forem registrados.")
 
 def montar_prompt(card):
     d = card[card.disponivel_hoje]
