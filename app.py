@@ -31,7 +31,8 @@ CATEGORIAS = {
     "mistura_fixa": "Misturas fixas",
     "mistura_dia": "Misturas do dia",
     "acompanhamento": "Acompanhamentos",
-    "bebida": "Bebidas e sucos"
+    "bebida": "Bebidas e sucos",
+    "sobremesa": "Sobremesas",
 }
 STATUS = ["Pendente", "Preparando", "Pronto", "Saiu para Entrega", "Finalizado"]
 COL_ITENS = ["id", "pedido_id", "cardapio_id", "nome_item", "categoria", "tamanho",
