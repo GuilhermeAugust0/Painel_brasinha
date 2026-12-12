@@ -640,6 +640,32 @@ def pagina_relatorios():
         resumo_exibir = resumo_exibir.rename(columns={col_pag: "Forma de Pagamento"})
         st.dataframe(resumo_exibir, hide_index=True, use_container_width=True)
         st.divider()
+        # LISTA DETALHADA DOS PEDIDOS INCLUSOS NO FILTRO PARA BATER COM OS CUPONS IMPRESSOS
+        titulo_lista = f"🧾 Pedidos inclusos ({filtro_pag})" if (col_pag and filtro_pag != "Todas") else "🧾 Todos os pedidos inclusos no período"
+        st.subheader(titulo_lista)
+
+        ped_det = ped.copy().sort_values("criado_em", ascending=False)
+        ped_det["Pedido"] = "#" + ped_det["id"].astype(str)
+        ped_det["Horário"] = pd.to_datetime(ped_det["criado_em"]).dt.strftime("%d/%m %H:%M")
+        ped_det["Valor"] = pd.to_numeric(ped_det["valor_total"], errors="coerce").fillna(0.0).map(brl)
+
+        cols_mostrar = ["Pedido", "Horário"]
+        if col_pag:
+            cols_mostrar.append(col_pag)
+        if "resumo_pedido" in ped_det.columns:
+            ped_det["Resumo"] = ped_det["resumo_pedido"].fillna("").astype(str).str.replace("\n", " | ")
+            cols_mostrar.append("Resumo")
+        if col_status:
+            cols_mostrar.append(col_status)
+        cols_mostrar.append("Valor")
+
+        renomear = {col_pag: "Pagamento", col_status: "Status"} if col_pag and col_status else {}
+        st.dataframe(
+            ped_det[cols_mostrar].rename(columns=renomear),
+            hide_index=True,
+            use_container_width=True,
+        )
+        st.divider()
 
     def barras(df, x, y, titulo, horizontal=True, cor=LARANJA):
         fig = px.bar(
