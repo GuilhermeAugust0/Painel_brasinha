@@ -398,7 +398,7 @@ def pagina_editar_cardapio(filtro):
     st.caption("Selecione quantas misturas, acompanhamentos, sobremesas e bebidas desejar.")
 
     grupos_rapidos = [
-        ("🍖 Misturas (Fixas e do Dia)", df[df["categoria"].isin(["fixa", "rotativa"])]),
+        ("🍖 Misturas (Fixas e do Dia)", df[~df["categoria"].isin(["acompanhamento", "sobremesa", "bebida"])]),
         ("🥗 Acompanhamentos", df[df["categoria"] == "acompanhamento"]),
         ("🍨 Sobremesas (Mousse, Açaí, etc.)", df[df["categoria"] == "sobremesa"]),
         ("🥤 Bebidas e Sucos", df[df["categoria"] == "bebida"]),
