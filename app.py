@@ -393,67 +393,89 @@ def pagina_editar_cardapio(filtro):
     df = carregar_cardapio()
     _kpis_cardapio(df)
 
-    if not admin:
-        st.info("Modo operação: você pode alterar descrições e disponibilidade. Os preços são alterados apenas pelo administrador.")
+    # 1. SELEÇÃO RÁPIDA COM BOTÕES (1 TOQUE - SEM LIMITE DE QUANTIDADE)
+    st.subheader("⚡ Ativação rápida do dia (toque para marcar/desmarcar)")
+    st.caption("Selecione quantas misturas, acompanhamentos, sobremesas e bebidas desejar.")
 
-    cats = list(CATEGORIAS) if filtro == "Todas" else [k for k, v in CATEGORIAS.items() if v == filtro]
-    for cat in cats:
-        st.subheader(CATEGORIAS[cat])
-        precos = ["preco_unitario"] if cat == "bebida" else ([] if cat == "acompanhamento" else ["preco_p", "preco_m", "preco_g"])
-        cols_ed = ["nome", "descricao", "disponivel_hoje"] + precos
-        sub = df[df.categoria == cat].set_index("id")
-        fmt = lambda t: st.column_config.NumberColumn(t, format="R$ %.2f", min_value=0.0, step=0.5)
-        cfg = {
-            "nome": "Nome",
-            "descricao": "Descrição",
-            "disponivel_hoje": st.column_config.CheckboxColumn("Disponível hoje"),
-            "preco_p": fmt("P"),
-            "preco_m": fmt("M"),
-            "preco_g": fmt("G"),
-            "preco_unitario": fmt("Preço")
-        }
-        bloqueadas = [] if admin else ["nome"] + precos
-        novo = st.data_editor(
-            sub[cols_ed], column_config=cfg, disabled=bloqueadas, hide_index=True,
-            use_container_width=True, key=f"ed_{cat}_{st.session_state.ver_ed}"
+    grupos_rapidos = [
+        ("🍖 Misturas (Fixas e do Dia)", df[df["categoria"].isin(["fixa", "rotativa"])]),
+        ("🥗 Acompanhamentos", df[df["categoria"] == "acompanhamento"]),
+        ("🍨 Sobremesas (Mousse, Açaí, etc.)", df[df["categoria"] == "sobremesa"]),
+        ("🥤 Bebidas e Sucos", df[df["categoria"] == "bebida"]),
+    ]
+
+    selecoes = {}
+    for titulo_grupo, sub_df in grupos_rapidos:
+        if sub_df.empty:
+            continue
+        opcoes = sub_df["nome"].tolist()
+        ativos = sub_df[sub_df["disponivel_hoje"] == True]["nome"].tolist()
+        selecoes[titulo_grupo] = (
+            sub_df,
+            st.pills(
+                titulo_grupo,
+                opcoes,
+                default=ativos,
+                selection_mode="multi",
+                key=f"pills_{titulo_grupo}_{st.session_state.ver_ed}",
+            ),
         )
-        if st.button("Salvar alterações", key=f"sv_{cat}"):
-            n = salvar_diff(sub, novo, cols_ed)
-            st.session_state.ver_ed += 1
-            st.toast(f"{n} item(ns) atualizado(s)." if n else "Nada para salvar.", icon="✅" if n else "ℹ️")
-            st.rerun()
 
-    if admin:
-        with st.expander("➕ Adicionar novo item"):
-            with st.form("novo_item", clear_on_submit=True):
-                nome = st.text_input("Nome")
-                cat = st.selectbox("Categoria", list(CATEGORIAS), format_func=CATEGORIAS.get)
-                desc = st.text_input("Descrição")
-                c1, c2, c3, c4 = st.columns(4)
-                p = c1.number_input("P", 0.0, step=0.5)
-                m = c2.number_input("M", 0.0, step=0.5)
-                g = c3.number_input("G", 0.0, step=0.5)
-                u = c4.number_input("Preço unitário", 0.0, step=0.5)
-                if st.form_submit_button("Adicionar"):
-                    if not nome.strip():
-                        st.error("Informe o nome do item.")
+    if st.button("💾 Salvar disponibilidade do dia", type="primary"):
+        alterados = 0
+        for _, (sub_df, marcados) in selecoes.items():
+            marcados_set = set(marcados or [])
+            for _, row in sub_df.iterrows():
+                novo_status = row["nome"] in marcados_set
+                if bool(row["disponivel_hoje"]) != novo_status:
+                    atualizar_item(int(row["id"]), {"disponivel_hoje": novo_status})
+                    alterados += 1
+        st.session_state.ver_ed += 1
+        st.toast(f"{alterados} item(ns) atualizado(s)!" if alterados else "Nenhuma alteração.", icon="✅")
+        st.rerun()
+
+    st.divider()
+
+    # 2. TABELA COMPLETA PARA EDITAR NOMES, DESCRIÇÕES E PREÇOS
+    with st.expander("✏️ Editar nomes, descrições e preços (P/M/G ou Unitário)", expanded=False):
+        if not admin:
+            st.info("Modo operação: você pode alterar descrições e disponibilidade. Os preços são alterados apenas pelo administrador.")
+
+        cats = list(CATEGORIAS) if filtro == "Todas" else [k for k, v in CATEGORIAS.items() if v == filtro]
+        for cat in cats:
+            st.subheader(CATEGORIAS[cat])
+            precos = ["preco_unitario"] if cat in ("bebida", "sobremesa") else ([] if cat == "acompanhamento" else ["preco_p", "preco_m", "preco_g"])
+            cols_ed = ["nome", "descricao", "disponivel_hoje"] + precos
+            sub = df[df["categoria"] == cat].set_index("id")
+            if sub.empty:
+                st.caption("Nenhum item cadastrado nesta categoria.")
+                continue
+            fmt = lambda t: st.column_config.NumberColumn(t, format="R$ %.2f", min_value=0.0, step=0.5)
+            cfg = {
+                "nome": "Nome",
+                "descricao": "Descrição",
+                "disponivel_hoje": st.column_config.CheckboxColumn("Disponível hoje"),
+                "preco_p": fmt("P"),
+                "preco_m": fmt("M"),
+                "preco_g": fmt("G"),
+                "preco_unitario": fmt("Preço"),
+            }
+            bloqueadas = [] if admin else ["nome"] + precos
+            novo = st.data_editor(
+                sub[cols_ed], column_config=cfg, disabled=bloqueadas, hide_index=True,
+                use_container_width=True, key=f"ed_{cat}_{st.session_state.ver_ed}"
+            )
+            if st.button(f"Salvar alterações ({CATEGORIAS[cat]})", key=f"sv_{cat}"):
+                try:
+                    n = salvar_diff(sub, novo, cols_ed)
+                    st.session_state.ver_ed += 1
+                    st.toast(f"{n} item(ns) atualizado(s)." if n else "Nada para salvar.", icon="✅" if n else "ℹ️")
+                    st.rerun()
+                except Exception as e:
+                    if "cardapio_nome_key" in str(e) or "23505" in str(e):
+                        st.error("⚠️ Já existe um item com esse mesmo nome cadastrado no banco!")
                     else:
-                        campos = {"nome": nome.strip(), "descricao": desc, "categoria": cat, "disponivel_hoje": cat == "mistura_fixa"}
-                        if cat.startswith("mistura"):
-                            campos |= {
-                                "preco_p": p or PRECOS_MARMITA["P"],
-                                "preco_m": m or PRECOS_MARMITA["M"],
-                                "preco_g": g or PRECOS_MARMITA["G"]
-                            }
-                        if cat == "bebida":
-                            campos["preco_unitario"] = u
-                        try:
-                            inserir_item(campos)
-                            st.session_state.ver_ed += 1
-                            st.toast("Item adicionado.", icon="✅")
-                            st.rerun()
-                        except Exception as e:
-                            st.error(f"Não foi possível adicionar (o nome já existe?): {e}")
+                        st.error(f"Erro ao salvar: {e}")
 
 def notificar_whatsapp_cliente(telefone, pedido_id, novo_status):
     token = st.secrets.get("WHATSAPP_TOKEN", "")
