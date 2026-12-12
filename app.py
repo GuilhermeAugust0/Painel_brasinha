@@ -579,25 +579,67 @@ def pagina_pedidos():
                         st.toast(f"Não foi possível imprimir: {e}", icon="⚠️")
     lista()
 def pagina_relatorios():
-    st.title("Relatórios de vendas")
+    st.title("Relatórios e Fechamento de Caixa")
     periodo = st.radio("Período", ["Diária (hoje)", "Mensal (últimos 30 dias)", "Trimestral (últimos 90 dias)"], horizontal=True)
     agora = pd.Timestamp.now(tz="America/Sao_Paulo").tz_localize(None)
     inicio = {"D": agora.normalize(), "M": agora - pd.Timedelta(days=30), "T": agora - pd.Timedelta(days=90)}[periodo[0]]
     ped, itens = carregar_pedidos(), carregar_itens()
     ped = ped[ped.criado_em >= inicio] if not ped.empty else ped
+
+    # Desconsidera pedidos cancelados ou de teste no fechamento financeiro
+    col_status = next((c for c in ["status_pedido", "status"] if c in ped.columns), None)
+    if not ped.empty and col_status:
+        ped = ped[~ped[col_status].astype(str).str.lower().isin(["cancelado", "teste"])]
+
+    # Identifica a coluna de forma de pagamento (forma_pagamento ou pagamento)
+    col_pag = next((c for c in ["forma_pagamento", "pagamento"] if c in ped.columns), None)
+    if not ped.empty and col_pag:
+        ped[col_pag] = ped[col_pag].fillna("Não informado").astype(str).str.strip()
+        opcoes_pag = ["Todas"] + sorted(ped[col_pag].unique().tolist())
+        filtro_pag = st.pills("💳 Filtrar por Forma de Pagamento:", opcoes_pag, default="Todas", selection_mode="single")
+        if filtro_pag and filtro_pag != "Todas":
+            ped = ped[ped[col_pag] == filtro_pag]
+
     itens = itens[itens.pedido_id.isin(ped.id)] if not itens.empty else itens
     vals = pd.to_numeric(ped["valor_total"], errors="coerce").fillna(0.0) if "valor_total" in ped.columns else pd.Series([0.0]*len(ped))
     fat, n = float(vals.sum()) if len(ped) else 0.0, len(ped)
+
     for col, (rot, val) in zip(st.columns(3), [
-        ("Faturamento bruto", brl(fat)),
-        ("Volume de pedidos", str(n)),
+        ("Faturamento líquido", brl(fat)),
+        ("Pedidos válidos", str(n)),
         ("Ticket médio", brl(fat / n if n else 0))
     ]):
         col.markdown(f'<div class="kpi"><div class="kpi-rotulo">{rot}</div><div class="kpi-valor">{val}</div></div>', unsafe_allow_html=True)
+
     st.write("")
     if not n:
-        st.info("Ainda não há pedidos neste período.")
+        st.info("Ainda não há pedidos válidos para este filtro/período.")
         return
+
+    # FECHAMENTO POR FORMA DE PAGAMENTO (CONFERÊNCIA DE CAIXA)
+    if col_pag:
+        st.subheader("💰 Conferência por Forma de Pagamento")
+        ped_calc = ped.copy()
+        ped_calc["_valor"] = pd.to_numeric(ped_calc["valor_total"], errors="coerce").fillna(0.0)
+        resumo_pag = (
+            ped_calc.groupby(col_pag, as_index=False)
+            .agg(Quantidade=("id", "count"), Total_Num=("_valor", "sum"))
+            .sort_values("Total_Num", ascending=False)
+        )
+        cols_cards = st.columns(min(len(resumo_pag), 4))
+        for idx, row in resumo_pag.iterrows():
+            c_alvo = cols_cards[idx % len(cols_cards)]
+            c_alvo.markdown(
+                f'<div class="kpi"><div class="kpi-rotulo">{row[col_pag]} ({int(row["Quantidade"])} ped.)</div>'
+                f'<div class="kpi-valor">{brl(row["Total_Num"])}</div></div>',
+                unsafe_allow_html=True
+            )
+        st.write("")
+        resumo_exibir = resumo_pag[[col_pag, "Quantidade"]].copy()
+        resumo_exibir["Valor Total"] = resumo_pag["Total_Num"].map(brl)
+        resumo_exibir = resumo_exibir.rename(columns={col_pag: "Forma de Pagamento"})
+        st.dataframe(resumo_exibir, hide_index=True, use_container_width=True)
+        st.divider()
 
     def barras(df, x, y, titulo, horizontal=True, cor=LARANJA):
         fig = px.bar(
